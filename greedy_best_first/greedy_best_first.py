@@ -27,8 +27,10 @@ def greedy_best_first_search(grid: np.ndarray, start: tuple[int, int], goal: tup
 
     if not (0 <= sx < width and 0 <= sy < height) or not (0 <= gx < width and 0 <= gy < height):
         return -1.0
-    if grid[sy, sx] == 1 or grid[gy, gx] == 1:
+    if grid[sy, sx] != 0 or grid[gy, gx] != 0:
         return -1.0
+    if (sx, sy) == (gx, gy):
+        return 0.0
 
     initial_h = octile_heuristic(sx, sy, gx, gy)
     priority_queue = [(initial_h, 0.0, sx, sy)]
@@ -50,7 +52,7 @@ def greedy_best_first_search(grid: np.ndarray, start: tuple[int, int], goal: tup
 
             if 0 <= nx < width and 0 <= ny < height and grid[ny, nx] == 0:
                 if dx != 0 and dy != 0:
-                    if grid[y, nx] == 1 or grid[ny, x] == 1:
+                    if grid[y, nx] != 0 or grid[ny, x] != 0:
                         continue
 
                 if (nx, ny) not in visited:
@@ -61,7 +63,7 @@ def greedy_best_first_search(grid: np.ndarray, start: tuple[int, int], goal: tup
 
 def main():
     input_data = sys.stdin.read().split()
-    if not input_data:
+    if len(input_data) < 5:
         return
 
     map_path = input_data[0]
