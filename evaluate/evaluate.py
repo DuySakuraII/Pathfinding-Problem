@@ -35,20 +35,22 @@ ALGO_SPECS = {
     'DFS': ('algorithms.dfs', 'dfs', 'yx'),
     'DLS': ('algorithms.dls', 'dls', 'xy'),
     'IDS': ('algorithms.ids', 'ids', 'xy'),
+    'Hill climbing': ('algorithms.hill_climbing', 'greedy_local_search', 'xy'),
 }
 
 SELECTED_ALGORITHMS = [
-    'Astar',
+    # 'Astar',
     # 'UCS',
     # 'Greedy',
     # 'BFS',
     # 'DFS',
     # 'DLS',
     # 'IDS',
+    # 'Hill climbing',
 ]
 
 DATASETS = [
-    DATA_DIR / 'dao',
+    # DATA_DIR / 'dao',
     # DATA_DIR / 'maze',
     # DATA_DIR / 'street',
 ]
