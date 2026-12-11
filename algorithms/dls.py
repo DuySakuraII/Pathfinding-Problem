@@ -112,9 +112,6 @@ def _dls_search(maze, start, goal, limit):
 
 
 def dls(maze, start, goal, limit=None):
-    if limit < 0:
-        raise ValueError("Limit phai >= 0")
-
     if not is_valid(maze, *start):
         return -1
 
