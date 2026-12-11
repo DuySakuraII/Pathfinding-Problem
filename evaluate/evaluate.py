@@ -9,9 +9,10 @@ from pathlib import Path
 
 DIR = Path(__file__).parent
 DATA_DIR = DIR.parent / 'data'
+ALGO_DIR = DIR / 'algorithms'
 MEMORY_LIMIT_MB = 8 * 1024
 EXCUTABLES = {
-
+    'BFS': ALGO_DIR / 'bfs.py' 
 }
 logging.basicConfig(
     level = logging.INFO,
@@ -25,7 +26,7 @@ def set_process_limit():
     resource.setrlimit(resource.RLIM_AS, (mem_limit_bytes, mem_limit_bytes))
 
 def run_test_case(test_file: Path, excutable_path: Path, dataset_name: str):
-    logging.info(f"[Dataset: {dataset_name} | Algo: {test_file.name} - Started evaluating {test_file.name}]")
+    logging.info(f"[Dataset: {dataset_name} | Started evaluating {test_file.name}]")
 
     gaps = []
     total_elapsed_time = 0
@@ -126,7 +127,7 @@ def save_to_json(results: dict, dataset_name: str):
     logging.info(f"Saved results to {save_dir}")
 
 
-for dataset_path in [f for f in DATA_DIR.iterdir() if f.is_dir()]:
+for dataset_path in [DATA_DIR / 'dao']:
     logging.info(f"=== Starting evaluation for Dataset: {dataset_path.name} ===")
 
     results = {}
