@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import time
 import resource
 import logging
@@ -7,12 +8,12 @@ import numpy as np
 from pathlib import Path
 
 
-DIR = Path(__file__).parent
+DIR = Path(__file__).resolve().parent
 DATA_DIR = DIR.parent / 'data'
-ALGO_DIR = DIR / 'algorithms'
+ALGO_DIR = DIR.parent / 'algorithms'
 MEMORY_LIMIT_MB = 8 * 1024
 EXCUTABLES = {
-    'BFS': ALGO_DIR / 'bfs.py' 
+
 }
 logging.basicConfig(
     level = logging.INFO,
@@ -23,7 +24,7 @@ logging.basicConfig(
 
 def set_process_limit():
     mem_limit_bytes = MEMORY_LIMIT_MB * 1024 * 1024
-    resource.setrlimit(resource.RLIM_AS, (mem_limit_bytes, mem_limit_bytes))
+    resource.setrlimit(resource.RLIMIT_AS, (mem_limit_bytes, mem_limit_bytes))
 
 def run_test_case(test_file: Path, excutable_path: Path, dataset_name: str):
     logging.info(f"[Dataset: {dataset_name} | Started evaluating {test_file.name}]")
@@ -40,7 +41,12 @@ def run_test_case(test_file: Path, excutable_path: Path, dataset_name: str):
 
             num_test += 1
             parts = line.split()
-            map_file = (DATA_DIR / parts[1]).with_suffix('.npy')
+            map_name = Path(parts[1]).with_suffix('.npy').name
+            map_file = (DATA_DIR / dataset_name / 'map' / map_name).resolve()
+            if not map_file.exists():
+                logging.error(f"Map file not found: {map_file}")
+                continue
+
             x_start, y_start = int(parts[4]), int(parts[5])
             x_end, y_end = int(parts[6]), int(parts[7])
             optimal_value = float(parts[8])
@@ -52,7 +58,7 @@ def run_test_case(test_file: Path, excutable_path: Path, dataset_name: str):
             gap = None
 
             try:
-                command = ['python3', excutable_path]
+                command = [sys.executable, str(excutable_path.resolve())]
                 process = subprocess.run(
                     command,
                     input=input_data,
@@ -78,7 +84,8 @@ def run_test_case(test_file: Path, excutable_path: Path, dataset_name: str):
                         logging.info(f"AC | Gap: {gap:.2f}% | Time: {elapsed_time}s")
 
                 else:
-                    logging.warning("RE / MLE")
+                    stderr = process.stderr.strip()
+                    logging.warning(f"RE / MLE | {stderr}" if stderr else "RE / MLE")
 
             except Exception as e:
                 logging.error(e)
@@ -127,20 +134,21 @@ def save_to_json(results: dict, dataset_name: str):
     logging.info(f"Saved results to {save_dir}")
 
 
-for dataset_path in [DATA_DIR / 'dao']:
-    logging.info(f"=== Starting evaluation for Dataset: {dataset_path.name} ===")
+if __name__ == '__main__':
+    for dataset_path in [DATA_DIR / 'dao']:
+        logging.info(f"=== Starting evaluation for Dataset: {dataset_path.name} ===")
 
-    results = {}
-    for algo_name, algo_path in EXCUTABLES.items():
-        logging.info(f"--- Running Algorithm: {algo_name} on Dataset: {dataset_path.name} ---")
+        results = {}
+        for algo_name, algo_path in EXCUTABLES.items():
+            logging.info(f"--- Running Algorithm: {algo_name} on Dataset: {dataset_path.name} ---")
 
-        passed_percentage, avg_gap, total_time = evaluate(algo_path, dataset_path)
-        logging.info(f"[Summary Result] Dataset: {dataset_path.name} | Algo: {algo_name}")
-        logging.info(f"Passed: {passed_percentage:.2f}% | Gap: {avg_gap:.2f}% | Time: {total_time:.2f}s")
+            passed_percentage, avg_gap, total_time = evaluate(algo_path, dataset_path)
+            logging.info(f"[Summary Result] Dataset: {dataset_path.name} | Algo: {algo_name}")
+            logging.info(f"Passed: {passed_percentage:.2f}% | Gap: {avg_gap:.2f}% | Time: {total_time:.2f}s")
 
-        results[algo_name] = {
-            'passed': passed_percentage,
-            'gap': avg_gap,
-            'time': total_time
-        }
-        save_to_json(results, dataset_path.name)
+            results[algo_name] = {
+                'passed': passed_percentage,
+                'gap': avg_gap,
+                'time': total_time
+            }
+            save_to_json(results, dataset_path.name)
