@@ -3,6 +3,7 @@ import math
 import heapq
 import numpy as np
 
+
 SQRT2 = math.sqrt(2)
 DIRECTIONS = [
     (1, 0, 1.0),
@@ -63,8 +64,6 @@ def greedy_best_first_search(grid: np.ndarray, start: tuple[int, int], goal: tup
 
 def main():
     input_data = sys.stdin.read().split()
-    if len(input_data) < 5:
-        return
 
     map_path = input_data[0]
     x_start = int(input_data[1])

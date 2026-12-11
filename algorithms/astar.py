@@ -3,6 +3,7 @@ import math
 import heapq
 import numpy as np
 
+
 SQRT2 = math.sqrt(2)
 DIRECTIONS = [
     (1, 0, 1.0),
@@ -61,8 +62,6 @@ def astar_search(grid: np.ndarray, start: tuple[int, int], goal: tuple[int, int]
 
 def main():
     input_data = sys.stdin.read().split()
-    if not input_data:
-        return
 
     map_path = input_data[0]
     x_start = int(input_data[1])

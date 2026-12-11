@@ -48,13 +48,19 @@ def bfs(grid: np.ndarray, start: tuple, end: tuple) -> float:
     return -1
 
 def main():
-    lines = sys.stdin.read().split('\n')
-    map_file = lines[0].strip()
-    x_start, y_start = map(int, lines[1].strip().split())
-    x_end, y_end = map(int, lines[2].strip().split())
-    grid = np.load(map_file)
-    result = bfs(grid, (x_start, y_start), (x_end, y_end))
-    print(result)
+    input_data = sys.stdin.read().split()
+
+    map_path = input_data[0]
+    x_start = int(input_data[1])
+    y_start = int(input_data[2])
+    x_end = int(input_data[3])
+    y_end = int(input_data[4])
+
+    grid = np.load(map_path)
+
+    result = bfs(grid, (y_start, x_start), (y_end, x_end))
+
+    print(f"{result:.8f}")
 
 if __name__ == '__main__':
     main()

@@ -1,4 +1,6 @@
+import sys
 import math
+import numpy as np
 
 
 def is_valid(maze, x, y):
@@ -124,3 +126,21 @@ def dls(maze, start, goal, limit):
     )
 
     return path, cost, nodes_expanded
+
+
+def main():
+    input_data = sys.stdin.read().split()
+
+    map_path = input_data[0]
+    x_start, y_start = int(input_data[1]), int(input_data[2])
+    x_end, y_end = int(input_data[3]), int(input_data[4])
+
+    maze = np.load(map_path)
+    limit = int(input_data[5]) if len(input_data) >= 6 else int((maze == 0).sum()) - 1
+
+    _, cost, _ = dls(maze, (x_start, y_start), (x_end, y_end), limit)
+    print(f"{float(cost):.8f}")
+
+
+if __name__ == "__main__":
+    main()
