@@ -144,8 +144,19 @@ def run_test_case(
                 elapsed_time = time.perf_counter() - start_time
                 total_elapsed_time += elapsed_time
 
-                if alg_value < 0:
-                    log_entries.append((logging.INFO, "No solution"))
+                if process.returncode == 0:
+                    output = process.stdout.strip()
+                    alg_value = float(output)
+
+                    if alg_value == -1:
+                        logging.info("No solution")
+
+                    else:
+                        gap = (alg_value - optimal_value) / optimal_value * 100
+                        gaps.append(gap)
+
+                        logging.info(f"AC | Gap: {gap:.2f}% | Time: {elapsed_time}s")
+
                 else:
                     if optimal_value == 0:
                         gap = 0.0 if alg_value == 0 else float('inf')
