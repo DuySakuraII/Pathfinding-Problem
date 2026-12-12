@@ -1,3 +1,4 @@
+import argparse
 import importlib
 import json
 import logging
@@ -25,7 +26,9 @@ if str(ROOT_DIR) not in sys.path:
 
 MEMORY_LIMIT_MB = 6 * 1024
 MAX_WORKERS = max(1, os.cpu_count() or 1)
-TIMEOUT_SECONDS: float | None = 2.0
+TIMEOUT_SECONDS = 2
+START_SCEN = 1
+RESUME = True
 
 ALGO_SPECS = {
     'Astar': ('algorithms.astar', 'astar_search', 'xy'),
@@ -39,28 +42,29 @@ ALGO_SPECS = {
 }
 
 SELECTED_ALGORITHMS = [
-    # 'Astar',
-    # 'UCS',
-    # 'Greedy',
-    # 'BFS',
-    # 'DFS',
-    # 'DLS',
-    # 'IDS',
-    # 'Hill climbing',
+    'Astar',
+    'UCS',
+    'Greedy',
+    'BFS',
+    'DFS',
+    'DLS',
+    'IDS',
+    'Hill climbing',
 ]
 
 DATASETS = [
-    # DATA_DIR / 'dao',
-    # DATA_DIR / 'maze',
-    # DATA_DIR / 'street',
+    DATA_DIR / 'dao',
+    DATA_DIR / 'maze',
+    DATA_DIR / 'street',
 ]
 
-def setup_logging():
+def setup_logging(append: bool = False):
     logging.basicConfig(
         level=logging.INFO,
         format='%(levelname)s - %(message)s',
         filename=DIR / 'evaluate.log',
-        filemode='w',
+        filemode='a' if append else 'w',
+        force=True,
     )
 
 
@@ -169,49 +173,138 @@ def run_test_case(
     return test_file.name, num_test, gaps, total_elapsed_time, log_entries
 
 
-def evaluate(algo_spec: tuple[str, str, str], dataset_path: Path):
-    test_files = sorted((dataset_path / 'scenario').glob('*.scen'))
-    if not test_files:
+def _checkpoint_path(dataset_name: str, algo_name: str) -> Path:
+    ckpt_dir = DIR / 'results' / dataset_name / 'checkpoints'
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    return ckpt_dir / f'{algo_name}.json'
+
+
+def load_checkpoint(dataset_name: str, algo_name: str) -> dict:
+    ckpt_path = _checkpoint_path(dataset_name, algo_name)
+    if ckpt_path.exists():
+        with open(ckpt_path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    return {'algo': algo_name, 'dataset': dataset_name, 'scenarios': {}}
+
+
+def save_checkpoint(dataset_name: str, algo_name: str, checkpoint: dict):
+    ckpt_path = _checkpoint_path(dataset_name, algo_name)
+    tmp_path = ckpt_path.with_suffix('.json.tmp')
+    with open(tmp_path, 'w', encoding='utf-8') as f:
+        json.dump(checkpoint, f, indent=4, ensure_ascii=False)
+    os.replace(tmp_path, ckpt_path)
+
+
+def select_scen_files(
+    all_test_files: list[Path],
+    scens: list[str] | None,
+    start_scen: int,
+) -> list[Path]:
+    if not scens:
+        if not (1 <= start_scen <= len(all_test_files)):
+            raise ValueError(f"start_scen={start_scen} ngoài phạm vi 1..{len(all_test_files)}")
+        return all_test_files[start_scen - 1 :]
+
+    by_name = {f.name: i for i, f in enumerate(all_test_files)}
+    selected_indices: set[int] = set()
+
+    for token in scens:
+        if '-' in token and all(part.isdigit() for part in token.split('-', 1)):
+            start_idx, end_idx = (int(part) for part in token.split('-', 1))
+            if not (1 <= start_idx <= end_idx <= len(all_test_files)):
+                raise ValueError(f"Khoảng scen '{token}' ngoài phạm vi 1..{len(all_test_files)}")
+            selected_indices.update(range(start_idx - 1, end_idx))
+        elif token.isdigit():
+            idx = int(token)
+            if not (1 <= idx <= len(all_test_files)):
+                raise ValueError(f"scen={idx} ngoài phạm vi 1..{len(all_test_files)}")
+            selected_indices.add(idx - 1)
+        elif token in by_name:
+            selected_indices.add(by_name[token])
+        else:
+            raise FileNotFoundError(f"Không tìm thấy file scenario '{token}' trong dataset")
+
+    return [all_test_files[i] for i in sorted(selected_indices)]
+
+
+def evaluate(
+    algo_name: str,
+    algo_spec: tuple[str, str, str],
+    dataset_path: Path,
+    start_scen: int = START_SCEN,
+    scens: list[str] | None = None,
+    timeout_seconds: float | None = TIMEOUT_SECONDS,
+    max_workers: int = MAX_WORKERS,
+    resume: bool = RESUME,
+):
+    all_test_files = sorted((dataset_path / 'scenario').glob('*.scen'))
+    if not all_test_files:
         logging.error(f"No scenario files found in {dataset_path / 'scenario'}")
         return 0.0, 0.0, 0.0
 
-    total_test = 0
-    total_gaps: list[float] = []
-    total_time = 0.0
+    test_files = select_scen_files(all_test_files, scens, start_scen)
+    checkpoint = load_checkpoint(dataset_path.name, algo_name) if resume else {
+        'algo': algo_name,
+        'dataset': dataset_path.name,
+        'scenarios': {},
+    }
+    done_scenarios: dict = checkpoint.setdefault('scenarios', {})
+
+    pending_files = [f for f in test_files if f.name not in done_scenarios]
+    skipped_count = len(test_files) - len(pending_files)
+    if skipped_count > 0:
+        msg = f"Resuming {algo_name} on {dataset_path.name}: skipped {skipped_count} completed .scen files, {len(pending_files)} remaining."
+        logging.info(msg)
+        print(msg, flush=True)
+
     total_files = len(test_files)
-    completed = 0
+    completed = skipped_count
 
     wall_start = time.perf_counter()
-    with ProcessPoolExecutor(max_workers=MAX_WORKERS, initializer=set_process_limit) as executor:
-        futures = [
-            executor.submit(run_test_case, test_file, algo_spec, dataset_path.name, TIMEOUT_SECONDS)
-            for test_file in test_files
-        ]
+    if pending_files:
+        with ProcessPoolExecutor(max_workers=max_workers, initializer=set_process_limit) as executor:
+            futures = [
+                executor.submit(run_test_case, test_file, algo_spec, dataset_path.name, timeout_seconds)
+                for test_file in pending_files
+            ]
 
-        for future in as_completed(futures):
-            completed += 1
-            scen_name, num_test, gaps, elapsed_time, log_entries = future.result()
+            for future in as_completed(futures):
+                completed += 1
+                scen_name, num_test, gaps, elapsed_time, log_entries = future.result()
 
-            total_test += num_test
-            total_gaps.extend(gaps)
-            total_time += elapsed_time
+                passed_count = len(gaps)
+                sum_gap = float(sum(gaps))
+                done_scenarios[scen_name] = {
+                    'num_test': num_test,
+                    'passed_count': passed_count,
+                    'sum_gap': sum_gap,
+                    'time': elapsed_time,
+                }
+                save_checkpoint(dataset_path.name, algo_name, checkpoint)
 
-            for level, msg in log_entries:
-                logging.log(level, msg)
+                for level, msg in log_entries:
+                    logging.log(level, msg)
+                for handler in logging.getLogger().handlers:
+                    handler.flush()
 
-            scen_avg_gap = float(np.mean(gaps)) if gaps else 0.0
-            print(
-                f"[{completed}/{total_files}] {scen_name} | "
-                f"Passed: {len(gaps)}/{num_test} | Avg Gap: {scen_avg_gap:.2f}% | "
-                f"Algo Time: {elapsed_time:.2f}s",
-                flush=True,
-            )
+                scen_avg_gap = (sum_gap / passed_count) if passed_count > 0 else 0.0
+                print(
+                    f"[{completed}/{total_files}] {scen_name} | "
+                    f"Passed: {passed_count}/{num_test} | Avg Gap: {scen_avg_gap:.2f}% | "
+                    f"Algo Time: {elapsed_time:.2f}s",
+                    flush=True,
+                )
 
     wall_elapsed = time.perf_counter() - wall_start
-    logging.info(f"Wall-clock time ({MAX_WORKERS} workers): {wall_elapsed:.2f}s")
+    logging.info(f"Wall-clock time ({max_workers} workers): {wall_elapsed:.2f}s")
 
-    passed_percentage = (len(total_gaps) / total_test * 100) if total_test > 0 else 0.0
-    avg_gap = float(np.mean(total_gaps)) if total_gaps else 0.0
+    total_test = sum(int(s['num_test']) for s in done_scenarios.values())
+    total_passed = sum(int(s['passed_count']) for s in done_scenarios.values())
+    total_sum_gap = sum(float(s['sum_gap']) for s in done_scenarios.values())
+    total_time = sum(float(s['time']) for s in done_scenarios.values())
+
+    passed_percentage = (total_passed / total_test * 100) if total_test > 0 else 0.0
+    avg_gap = (total_sum_gap / total_passed) if total_passed > 0 else 0.0
 
     return passed_percentage, avg_gap, total_time
 
@@ -236,18 +329,55 @@ def save_to_json(results: dict, dataset_name: str):
     logging.info(f"Saved results to {save_dir}")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description='Evaluate pathfinding algorithms.')
+    parser.add_argument('--algo', nargs='+', choices=list(ALGO_SPECS.keys()), help='Algorithm(s) to run')
+    parser.add_argument('--dataset', nargs='+', choices=['dao', 'maze', 'street'], help='Dataset(s) to run')
+    parser.add_argument('--start-scen', type=int, default=START_SCEN, help='1-based scenario file index to start from')
+    parser.add_argument(
+        '--scens',
+        nargs='+',
+        default=None,
+        help='Exact scenario files to run (1-based indices, ranges like 105-156, or filenames)',
+    )
+    parser.add_argument('--timeout', type=float, default=TIMEOUT_SECONDS, help='Timeout per instance in seconds (<=0 to disable)')
+    parser.add_argument('--workers', type=int, default=MAX_WORKERS, help='Number of parallel workers')
+    parser.add_argument('--no-resume', action='store_true', help='Ignore saved checkpoints and run from scratch')
+    return parser.parse_args()
+
+
 if __name__ == '__main__':
-    setup_logging()
-    for dataset_path in DATASETS:
+    args = parse_args()
+    selected_algos = args.algo if args.algo else SELECTED_ALGORITHMS
+    selected_datasets = [DATA_DIR / d for d in args.dataset] if args.dataset else DATASETS
+    timeout_seconds = None if (args.timeout is None or args.timeout <= 0) else args.timeout
+    max_workers = max(1, args.workers)
+    resume = RESUME and not args.no_resume
+
+    setup_logging(append=resume and (DIR / 'evaluate.log').exists())
+    for dataset_path in selected_datasets:
         logging.info(f"=== Starting evaluation for Dataset: {dataset_path.name} ===")
 
         results = {}
-        for algo_name in SELECTED_ALGORITHMS:
+        for algo_name in selected_algos:
             algo_spec = ALGO_SPECS[algo_name]
             logging.info(f"--- Running Algorithm: {algo_name} on Dataset: {dataset_path.name} ---")
-            print(f"=== Running {algo_name} on {dataset_path.name} ({MAX_WORKERS} workers) ===", flush=True)
+            print(
+                f"=== Running {algo_name} on {dataset_path.name} "
+                f"({max_workers} workers, start_scen={args.start_scen}, scens={args.scens}, resume={resume}) ===",
+                flush=True,
+            )
 
-            passed_percentage, avg_gap, total_time = evaluate(algo_spec, dataset_path)
+            passed_percentage, avg_gap, total_time = evaluate(
+                algo_name,
+                algo_spec,
+                dataset_path,
+                start_scen=args.start_scen,
+                scens=args.scens,
+                timeout_seconds=timeout_seconds,
+                max_workers=max_workers,
+                resume=resume,
+            )
             logging.info(f"[Summary Result] Dataset: {dataset_path.name} | Algo: {algo_name}")
             logging.info(f"Passed: {passed_percentage:.2f}% | Gap: {avg_gap:.2f}% | Time: {total_time:.2f}s")
             print(
